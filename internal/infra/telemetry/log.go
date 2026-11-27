@@ -13,9 +13,11 @@ func NewTraceHandler(inner slog.Handler) slog.Handler { return traceHandler{Hand
 
 func (h traceHandler) Handle(ctx context.Context, record slog.Record) error {
 	sc := trace.SpanContextFromContext(ctx)
+	traceID, spanID := "", ""
 	if sc.IsValid() {
-		record.AddAttrs(slog.String("trace_id", sc.TraceID().String()), slog.String("span_id", sc.SpanID().String()))
+		traceID, spanID = sc.TraceID().String(), sc.SpanID().String()
 	}
+	record.AddAttrs(slog.String("trace_id", traceID), slog.String("span_id", spanID))
 	return h.Handler.Handle(ctx, record)
 }
 

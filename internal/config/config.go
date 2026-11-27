@@ -38,7 +38,7 @@ func loadPositions() (PositionsConfig, error) {
 		}
 		*dst = value
 	}
-	for name, dst := range map[string]*int{"POSITION_WORKERS": &p.Workers, "POSITION_QUEUE_SIZE": &p.QueueSize, "POSITION_BATCH_SIZE": &p.BatchSize} {
+	for name, dst := range map[string]*int{"POSITION_WORKERS": &p.Workers, "POSITION_QUEUE_SIZE": &p.QueueSize, "POSITION_SCAN_BATCH_SIZE": &p.BatchSize} {
 		value, err := requiredInt32(name)
 		if err != nil {
 			return p, err

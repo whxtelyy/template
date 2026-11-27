@@ -108,7 +108,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		shutdownTelemetry()
 		return nil, err
 	}
-	positionMetrics, err := positions.NewMetrics(providers.Metric.Meter("trip-service/positions"))
+	positionMetrics, err := positions.NewMetrics(ctx, providers.Metric.Meter("trip-service/positions"))
 	if err != nil {
 		pushGateway.Close()
 		pool.Close()

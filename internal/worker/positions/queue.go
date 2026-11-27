@@ -15,6 +15,7 @@ const (
 	queued    = "queued"
 	duplicate = "duplicate"
 	dropped   = "dropped"
+	skipped   = "skipped" // internal only: fresh coordinate invalidated the SQL result.
 )
 
 type task struct {
@@ -73,7 +74,7 @@ func (q *queue) put(trip domain.StaleTrip, link trace.SpanContext) (result strin
 		return dropped, nil
 	}
 	if _, ok := q.invalidated[trip.ID]; ok {
-		return duplicate, nil
+		return skipped, nil
 	}
 	if _, ok := q.pending[trip.ID]; ok {
 		return duplicate, nil
@@ -125,7 +126,7 @@ func (q *queue) done(t *task) {
 	q.active--
 }
 
-func (q *queue) cancel(id uuid.UUID) {
+func (q *queue) cancel(id uuid.UUID) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.reading {
@@ -136,10 +137,12 @@ func (q *queue) cancel(id uuid.UUID) {
 			heap.Remove(&q.heap, t.index)
 			<-q.slots
 			delete(q.pending, id)
+			return true
 		} else {
 			t.cancel()
 		}
 	}
+	return false
 }
 
 func (q *queue) scanStart() {

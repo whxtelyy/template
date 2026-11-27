@@ -39,7 +39,7 @@ func testWorker(t *testing.T, size, workers, batch int) (*Worker, *Mockrepositor
 	ticks := make(chan time.Time)
 	ticker.EXPECT().Ticks().Return((<-chan time.Time)(ticks)).AnyTimes()
 	ticker.EXPECT().Stop()
-	metrics, err := NewMetrics(noop.NewMeterProvider().Meter("test"))
+	metrics, err := NewMetrics(context.Background(), noop.NewMeterProvider().Meter("test"))
 	require.NoError(t, err)
 	w, err := New(Config{Workers: workers, QueueSize: size, BatchSize: batch, StaleAfter: time.Minute, QueryTimeout: time.Second, RequestTimeout: time.Second}, repo, gw, ticker, metrics, tracenoop.NewTracerProvider().Tracer("test"), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestEqualTimeOrderingAndScanInvalidation(t *testing.T) {
 	q.scanStart()
 	q.cancel(testTrip(3).ID)
 	result, _ := q.put(testTrip(3), trace.SpanContext{})
-	require.Equal(t, duplicate, result)
+	require.Equal(t, skipped, result)
 	q.scanEnd()
 	result, _ = q.put(testTrip(3), trace.SpanContext{})
 	require.Equal(t, queued, result)
@@ -257,7 +257,7 @@ func TestMetricsAndSpanLinks(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	t.Cleanup(func() { _ = mp.Shutdown(context.Background()) })
-	metrics, err := NewMetrics(mp.Meter("test"))
+	metrics, err := NewMetrics(context.Background(), mp.Meter("test"))
 	require.NoError(t, err)
 	require.NoError(t, metrics.observe(w.q))
 	t.Cleanup(metrics.unregister)
@@ -323,14 +323,15 @@ func TestMetricsAndSpanLinks(t *testing.T) {
 				require.Equal(t, "s", m.Unit)
 				require.Len(t, m.Data.(metricdata.Histogram[float64]).DataPoints, 1)
 			}
-			if m.Name == "tripgo.stale_checks.rows" {
+			if m.Name == "tripgo.stale_checks.rows_read" {
 				require.Equal(t, int64(4), m.Data.(metricdata.Histogram[int64]).DataPoints[0].Sum)
 			}
 		}
 	}
 	require.Equal(t, int64(1), counters["tripgo.positions.saved"][""])
 	require.Equal(t, int64(3), counters["tripgo.stale_checks"][queued])
-	require.Equal(t, int64(1), counters["tripgo.stale_checks"][dropped])
-	require.Equal(t, int64(2), counters["tripgo.position_requests"][dropped])
+	require.Equal(t, int64(2), counters["tripgo.stale_checks"][dropped])
+	require.Zero(t, counters["tripgo.position_requests"][dropped])
+	require.Equal(t, int64(1), counters["tripgo.position_requests"]["cancelled"])
 	require.Equal(t, int64(1), counters["tripgo.position_requests"]["success"])
 }

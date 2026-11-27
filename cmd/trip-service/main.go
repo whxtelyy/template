@@ -13,10 +13,11 @@ import (
 
 	"github.com/whxtelyy/template/internal/config"
 	"github.com/whxtelyy/template/internal/container"
+	"github.com/whxtelyy/template/internal/infra/telemetry"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "trip-service")
+	logger := slog.New(telemetry.NewTraceHandler(slog.NewJSONHandler(os.Stdout, nil))).With("service", "trip-service")
 	if err := run(); err != nil {
 		logger.Error("trip service failed", "error", err)
 		os.Exit(1)

@@ -295,22 +295,27 @@ func TestStaleIndexExplain(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, "ANALYZE trips")
 	require.NoError(t, err)
-	query, args, err := staleQuery(nil, time.Minute, 100)
+	batch, err := NewTripRepository(pool, time.Second).StaleTrips(ctx, nil, time.Minute, 100)
 	require.NoError(t, err)
-	rows, err := pool.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+query, args...)
-	require.NoError(t, err)
-	defer rows.Close()
-	var lines []string
-	for rows.Next() {
-		var line string
-		require.NoError(t, rows.Scan(&line))
-		lines = append(lines, line)
+	require.Len(t, batch, 100)
+	for _, after := range []*domain.StaleTrip{nil, &batch[99]} {
+		query, args, err := staleQuery(after, time.Minute, 100)
+		require.NoError(t, err)
+		rows, err := pool.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+query, args...)
+		require.NoError(t, err)
+		var lines []string
+		for rows.Next() {
+			var line string
+			require.NoError(t, rows.Scan(&line))
+			lines = append(lines, line)
+		}
+		require.NoError(t, rows.Err())
+		rows.Close()
+		plan := strings.Join(lines, "\n")
+		t.Logf("continuation=%t\n%s", after != nil, plan)
+		require.Contains(t, plan, "Index Scan using trips_active_position_idx")
+		require.NotContains(t, plan, "Seq Scan")
 	}
-	require.NoError(t, rows.Err())
-	plan := strings.Join(lines, "\n")
-	t.Log(plan)
-	require.Contains(t, plan, "Index Scan using trips_active_position_idx")
-	require.NotContains(t, plan, "Seq Scan")
 }
 
 func TestPositionExplicitTransactionRollback(t *testing.T) {
@@ -332,4 +337,35 @@ func TestPositionExplicitTransactionRollback(t *testing.T) {
 	points, err := repo.ListPositions(ctx, trip.ID)
 	require.NoError(t, err)
 	require.Empty(t, points)
+}
+
+func TestStaleSQLStrictTimeBoundary(t *testing.T) {
+	pool, _ := positionsPool(t)
+	ctx := context.Background()
+	trips := []domain.Trip{
+		newPositionTrip(t, pool, 1, time.Now()),
+		newPositionTrip(t, pool, 2, time.Now()),
+		newPositionTrip(t, pool, 3, time.Now()),
+	}
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	// PostgreSQL now() is fixed in this transaction: test < at +/- 1 microsecond.
+	for i, trip := range trips {
+		_, err := tx.Exec(ctx, "UPDATE trips SET started_at=now()-interval '1 minute'+$1::int*interval '1 microsecond' WHERE id=$2", i-1, trip.ID)
+		require.NoError(t, err)
+	}
+	query, args, err := staleQuery(nil, time.Minute, 100)
+	require.NoError(t, err)
+	rows, err := tx.Query(ctx, query, args...)
+	require.NoError(t, err)
+	defer rows.Close()
+	var found []uuid.UUID
+	for rows.Next() {
+		var trip domain.StaleTrip
+		require.NoError(t, rows.Scan(&trip.ID, &trip.DriverID, &trip.PositionAt))
+		found = append(found, trip.ID)
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, []uuid.UUID{trips[0].ID}, found)
 }

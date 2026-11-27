@@ -1,6 +1,7 @@
 package positions
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,25 +31,54 @@ func decode(r *http.Request, id uuid.UUID) (domain.Position, error) {
 	}
 	// Pointers distinguish missing/null fields from valid zero coordinates.
 	var body struct {
-		Coordinates *struct {
-			Latitude  *float64 `json:"latitude"`
-			Longitude *float64 `json:"longitude"`
-		} `json:"coordinates"`
-		RecordedAt *time.Time `json:"recorded_at"`
+		Latitude, Longitude *float64
+		RecordedAt          *time.Time
 	}
 	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(&body); err != nil {
+	var coordinates json.RawMessage
+	if err := decodeObject(d, map[string]any{"coordinates": &coordinates, "recorded_at": &body.RecordedAt}); err != nil {
 		return domain.Position{}, errors.New("invalid position JSON or timestamp")
 	}
-	if body.Coordinates == nil || body.Coordinates.Latitude == nil || body.Coordinates.Longitude == nil || body.RecordedAt == nil {
+	if err := decodeObject(json.NewDecoder(bytes.NewReader(coordinates)), map[string]any{
+		"latitude": &body.Latitude, "longitude": &body.Longitude,
+	}); err != nil {
+		return domain.Position{}, errors.New("invalid coordinates JSON")
+	}
+	if body.Latitude == nil || body.Longitude == nil || body.RecordedAt == nil {
 		return domain.Position{}, errors.New("coordinates and recorded_at are required and cannot be null")
 	}
 	var extra any
 	if err := d.Decode(&extra); !errors.Is(err, io.EOF) {
 		return domain.Position{}, errors.New("expected exactly one JSON object")
 	}
-	return domain.Position{TripID: id, Coordinates: domain.Coordinates{Latitude: *body.Coordinates.Latitude, Longitude: *body.Coordinates.Longitude}, RecordedAt: *body.RecordedAt}, nil
+	return domain.Position{TripID: id, Coordinates: domain.Coordinates{Latitude: *body.Latitude, Longitude: *body.Longitude}, RecordedAt: *body.RecordedAt}, nil
+}
+
+// Decode keys as tokens: struct decoding is case insensitive, even with
+// DisallowUnknownFields. Reject duplicates after JSON unescaping as well.
+func decodeObject(d *json.Decoder, fields map[string]any) error {
+	token, err := d.Token()
+	if err != nil || token != json.Delim('{') {
+		return errors.New("expected JSON object")
+	}
+	seen := make(map[string]bool, len(fields))
+	for d.More() {
+		token, err := d.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := token.(string)
+		dst, allowed := fields[key]
+		if !ok || !allowed || seen[key] {
+			return errors.New("unknown or duplicate JSON field")
+		}
+		seen[key] = true
+		if err := d.Decode(dst); err != nil {
+			return err
+		}
+	}
+	_, err = d.Token() // closing brace; the decoder verifies the delimiter.
+	return err
 }
 
 func (h *Handler) Save(w http.ResponseWriter, r *http.Request, id uuid.UUID) {

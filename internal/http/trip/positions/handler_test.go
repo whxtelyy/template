@@ -63,6 +63,29 @@ func TestSaveResponses(t *testing.T) {
 
 func TestMalformedPositionJSON(t *testing.T) {
 	for _, body := range []string{
+		`{"Coordinates":{"latitude":1,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"Latitude":1,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"Latitude":9,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"Latitude":9,"latitude":1,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"Longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"longitude":2},"Recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"longitude":2},"RECORDed_AT":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z","Recorded_at":"2026-11-12T00:00:01Z"}`,
+		`{"Coordinates":{"latitude":9,"longitude":2},"coordinates":{"latitude":1,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"longitude":2},"Coordinates":{"latitude":9,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"latitude":9,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"longitude":2,"longitude":3},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"longitude":2},"coordinates":{"latitude":3,"longitude":4},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z","recorded_at":"2026-11-12T00:00:01Z"}`,
+		`{"coordinates":{"latitude":1,"\u006catitude":9,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"\u004catitude":1,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":null,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":"1","longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":true,"longitude":2},"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":[],"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`{"coordinates":{"latitude":1,"longitude":2}}`,
+		`{"recorded_at":"2026-11-12T00:00:00Z"}`,
+		`true`, `42`, `"position"`, `{`,
 		`{}`, `null`, `[]`, `{"coordinates":null,"recorded_at":"2026-11-12T00:00:00Z"}`,
 		`{"coordinates":{"latitude":0},"recorded_at":"2026-11-12T00:00:00Z"}`,
 		`{"coordinates":{"latitude":0,"longitude":null},"recorded_at":"2026-11-12T00:00:00Z"}`,
@@ -79,6 +102,10 @@ func TestMalformedPositionJSON(t *testing.T) {
 			w := httptest.NewRecorder()
 			h.Save(w, r, uuid.New())
 			require.Equal(t, 400, w.Code)
+			require.Equal(t, "application/problem+json", w.Header().Get("Content-Type"))
+			var problem api.Problem
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &problem))
+			require.Equal(t, "invalid_request", problem.Code)
 		})
 	}
 }
@@ -111,6 +138,36 @@ func TestListResponses(t *testing.T) {
 					require.Equal(t, int64(1), body.Positions[0].Id)
 					require.Equal(t, int64(2), body.Positions[1].Id)
 				}
+			}
+		})
+	}
+}
+
+func TestPositionContentTypeAndEscapedKeys(t *testing.T) {
+	for _, contentType := range []string{"application/json", "application/json; charset=utf-8", "text/plain", "", "application/json; broken"} {
+		t.Run(contentType, func(t *testing.T) {
+			uc := NewMockusecase(gomock.NewController(t))
+			valid := strings.HasPrefix(contentType, "application/json") && !strings.Contains(contentType, "broken")
+			if valid {
+				uc.EXPECT().Save(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p domain.Position) (domain.Position, error) {
+					require.Zero(t, p.Coordinates.Latitude)
+					require.Equal(t, float64(180), p.Coordinates.Longitude)
+					require.True(t, p.RecordedAt.Equal(time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)))
+					return p, nil
+				})
+			}
+			r := httptest.NewRequest(http.MethodPost, "/positions", strings.NewReader(`{"recorded_at":"2026-11-12T05:00:00+05:00","coordinat\u0065s":{"longitude":180,"latitud\u0065":0}}`))
+			r.Header.Set("Content-Type", contentType)
+			w := httptest.NewRecorder()
+			New(uc, slog.Default()).Save(w, r, uuid.New())
+			if valid {
+				require.Equal(t, http.StatusCreated, w.Code)
+			} else {
+				require.Equal(t, http.StatusBadRequest, w.Code)
+				require.Equal(t, "application/problem+json", w.Header().Get("Content-Type"))
+				var problem api.Problem
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &problem))
+				require.Equal(t, "invalid_request", problem.Code)
 			}
 		})
 	}

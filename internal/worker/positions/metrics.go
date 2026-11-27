@@ -9,6 +9,7 @@ import (
 )
 
 type Metrics struct {
+	ctx                     context.Context
 	saved, checks, requests metric.Int64Counter
 	duration                metric.Float64Histogram
 	rows                    metric.Int64Histogram
@@ -18,8 +19,8 @@ type Metrics struct {
 	once                    sync.Once
 }
 
-func NewMetrics(m metric.Meter) (*Metrics, error) {
-	x := &Metrics{meter: m}
+func NewMetrics(ctx context.Context, m metric.Meter) (*Metrics, error) {
+	x := &Metrics{meter: m, ctx: context.WithoutCancel(ctx)}
 	var err error
 	if x.saved, err = m.Int64Counter("tripgo.positions.saved"); err != nil {
 		return nil, err
@@ -33,7 +34,7 @@ func NewMetrics(m metric.Meter) (*Metrics, error) {
 	if x.duration, err = m.Float64Histogram("tripgo.position_requests.duration", metric.WithUnit("s")); err != nil {
 		return nil, err
 	}
-	if x.rows, err = m.Int64Histogram("tripgo.stale_checks.rows", metric.WithDescription("Rows read per scan tick")); err != nil {
+	if x.rows, err = m.Int64Histogram("tripgo.stale_checks.rows_read", metric.WithDescription("Rows read per scan tick")); err != nil {
 		return nil, err
 	}
 	if x.queue, err = m.Int64ObservableGauge("tripgo.position_requests.queue.size"); err != nil {
@@ -68,8 +69,9 @@ func (m *Metrics) stale(ctx context.Context, result string) {
 	m.checks.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
 }
 
-func (m *Metrics) drop(ctx context.Context) {
-	m.requests.Add(ctx, 1, metric.WithAttributes(attribute.String("result", dropped)))
+func (m *Metrics) cancelled() {
+	// Cancel has no request context; cancellation is a synchronous counter event.
+	m.requests.Add(m.ctx, 1, metric.WithAttributes(attribute.String("result", "cancelled")))
 }
 
 func (m *Metrics) request(ctx context.Context, result string, seconds float64) {

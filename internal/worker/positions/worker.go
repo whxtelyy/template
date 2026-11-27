@@ -59,13 +59,24 @@ func (w *Worker) Start(ctx context.Context) {
 	w.stopWorkers = stopWork
 	var wg sync.WaitGroup
 	wg.Add(w.cfg.Workers)
+	w.logger.InfoContext(ctx, "position worker pool started", "workers", w.cfg.Workers)
 	for range w.cfg.Workers {
 		go func() { defer wg.Done(); w.work(workCtx) }()
 	}
-	go func() { wg.Wait(); w.q.abort(); close(w.workersDone) }()
+	go func() {
+		wg.Wait()
+		w.q.abort()
+		w.logger.InfoContext(ctx, "position worker pool stopped")
+		close(w.workersDone)
+	}()
 	go w.scan(scanCtx)
 }
-func (w *Worker) Cancel(id uuid.UUID) { w.q.cancel(id) }
+
+func (w *Worker) Cancel(id uuid.UUID) {
+	if w.q.cancel(id) {
+		w.metrics.cancelled()
+	}
+}
 
 func (w *Worker) Shutdown(ctx context.Context) error {
 	w.lifecycle.Lock()
@@ -102,7 +113,9 @@ func (w *Worker) Shutdown(ctx context.Context) error {
 }
 
 func (w *Worker) scan(ctx context.Context) {
+	w.logger.InfoContext(ctx, "position scanner started")
 	defer close(w.scannerDone)
+	defer w.logger.InfoContext(ctx, "position scanner stopped")
 	defer w.ticker.Stop()
 	defer w.q.close()
 	for {
@@ -145,14 +158,16 @@ func (w *Worker) check(ctx context.Context) {
 				return
 			}
 			result, evicted := w.q.put(trip, span.SpanContext())
+			if result == skipped {
+				continue
+			}
 			w.metrics.stale(ctx, result)
 			if evicted != nil {
-				w.metrics.drop(ctx)
+				w.metrics.stale(ctx, dropped)
 				w.logger.WarnContext(ctx, "position request evicted")
 			}
 			if result == dropped {
 				full = true
-				w.metrics.drop(ctx)
 				w.logger.WarnContext(ctx, "position request queue full")
 			}
 		}
@@ -185,11 +200,11 @@ func (w *Worker) process(ctx context.Context, t *task) {
 	defer span.End()
 	ctx, cancel := context.WithTimeout(ctx, w.cfg.RequestTimeout)
 	defer cancel()
-	start := time.Now()
-	err := ctx.Err()
-	if err == nil {
-		err = w.gateway.RequestPosition(ctx, t.trip.ID, t.trip.DriverID)
+	if ctx.Err() != nil {
+		return // no Push attempt: do not record request duration or outcome.
 	}
+	start := time.Now()
+	err := w.gateway.RequestPosition(ctx, t.trip.ID, t.trip.DriverID)
 	result := "success"
 	if err != nil {
 		result = "error"

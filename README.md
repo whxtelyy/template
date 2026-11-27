@@ -54,10 +54,27 @@ make build              # сборка исполняемого файла
 make docker-build       # многостадийный Docker-образ
 make build VERSION=1.2.3 # service.version через -ldflags (по умолчанию dev)
 make docker-build VERSION=1.2.3
-python3 scripts/smoke_lab3.py # после make build; реальные PostgreSQL/Push/OTel
 ```
 
-Для `make test-integration` необходимы доступная PostgreSQL и корректный `DATABASE_URL` в `.env`; можно переопределить его через `TEST_DATABASE_URL`. Все интеграционные тесты, включая унаследованные, создают отдельную схему на тест, прогоняют настоящие Goose-миграции и удаляют только эту схему. Smoke создаёт отдельную временную БД, удаляет только её и сбрасывает настройки Push в `finally`; нужны права CREATE DATABASE. Не запускайте smoke одновременно с чужими проверками заглушки. Интеграционные тесты используют тег `integration`; unit-тестам БД не нужна. Makefile использует POSIX shell. Для воспроизводимости в Windows/WSL Makefile, `.env.example`, Go и shell-файлы закреплены с LF.
+Для `make test-integration` необходимы доступная PostgreSQL и корректный `DATABASE_URL` в `.env`; можно переопределить его через `TEST_DATABASE_URL`. Все интеграционные тесты, включая унаследованные, создают отдельную схему на тест, прогоняют настоящие Goose-миграции и удаляют только эту схему. Интеграционные тесты используют тег `integration`; unit-тестам БД не нужна. Makefile использует POSIX shell. Для воспроизводимости в Windows/WSL Makefile, `.env.example`, Go и shell-файлы закреплены с LF.
+
+После `make run` в другом терминале создайте поездку и подставьте её `id` из ответа в `TRIP_ID`:
+
+```bash
+curl -fsS http://localhost:8080/ready
+curl -fsS -X POST http://localhost:8080/api/v1/trips \
+  -H 'Content-Type: application/json' \
+  -d '{"user_id":"10000000-0000-4000-8000-000000000001","driver_id":"20000000-0000-4000-8000-000000000001","start_point":{"latitude":59.93,"longitude":30.33},"end_point":{"latitude":59.94,"longitude":30.34},"price":100}'
+
+TRIP_ID='<id созданной поездки>'
+curl -i -X POST "http://localhost:8080/api/v1/trips/$TRIP_ID/positions" \
+  -H 'Content-Type: application/json' \
+  -d "{\"coordinates\":{\"latitude\":59.93,\"longitude\":30.33},\"recorded_at\":\"$(date -u +%FT%TZ)\"}"
+curl -fsS "http://localhost:8080/api/v1/trips/$TRIP_ID/positions"
+tripgoctl environment logs push-service
+```
+
+POST координаты должен вернуть `201`, GET — сохранённую точку. Замена `coordinates` на `Coordinates` должна дать `400 invalid_request` без изменения маршрута. Если перестать отправлять координаты, после `POSITION_STALE_AFTER` и очередного тика в логах Push появится `REQUEST_POSITION`. Для повторного создания используйте другой `driver_id` либо завершите предыдущую поездку через `POST /api/v1/trips/{tripId}/finish`.
 
 ## Архитектура
 
@@ -134,7 +151,7 @@ tripgo_trips_created_total
 tripgo_trips_completed_total
 ```
 
-Исторические скриншоты **ЛР2**: [трейсы Jaeger](docs/screenshots/Jaeger/) и [метрики Grafana](docs/screenshots/Grafana/). Реальные метрики **ЛР3** под ограниченной нагрузкой: [снимки и исходные данные](docs/screenshots/Lab3/README.md). Результаты проверок и план SQL: [отчёт](docs/lab3-verification.md). Заключительный аудит очереди и безопасный порядок PR с учётом истории ЛР1: [подготовка к PR](docs/lab3-pr-finalization.md).
+Исторические скриншоты **ЛР2**: [трейсы Jaeger](docs/screenshots/Jaeger/) и [метрики Grafana](docs/screenshots/Grafana/). [Снимки первой итерации ЛР3](docs/screenshots/Lab3/README.md) отражают прежнюю семантику метрик. Актуальные снимки ЛР3 после исправлений: [Grafana](docs/screenshots/Lab3-review/overview.png) и [Jaeger](docs/screenshots/Lab3-review/jaeger.png). На Grafana показаны максимумы за окно нагрузки 27.11.2026 12:28:00–12:29:41 (UTC+5): очередь 10, занятых воркеров 2; на Jaeger — worker span и вложенный HTTP Push span.
 
 ## Конфигурация ЛР3
 
@@ -154,7 +171,7 @@ tripgo_trips_completed_total
 | `POSITION_STALE_AFTER` | `60s`; порог отсутствия координат |
 | `POSITION_WORKERS` | `4`; постоянных воркера |
 | `POSITION_QUEUE_SIZE` | `100`; максимум ожидающих задач, без in-flight |
-| `POSITION_BATCH_SIZE` | `100`; размер SQL-батча, бонус 1 |
+| `POSITION_SCAN_BATCH_SIZE` | `100`; размер SQL-батча, бонус 1 |
 | `PUSH_HTTP_URL` | Базовый HTTP URL из `.env`; гейтвей добавляет `/api/v1/push` |
 | `PUSH_REQUEST_TIMEOUT` | `1s`; одна попытка, включая соединение и чтение ответа |
 | `OTEL_SERVICE_NAME` | `trip-service` |
@@ -175,7 +192,7 @@ Content-Type: application/json
 {"coordinates":{"latitude":59.935,"longitude":30.335},"recorded_at":"2026-11-12T00:00:00Z"}
 ```
 
-Обязательны оба числа и RFC3339 timestamp; `null`, неизвестные поля, неверные типы и несколько JSON-значений отвергаются. Домен проверяет диапазоны и время не более минуты в будущем. Ошибки преобразуются единственным `http/domainerror`: `invalid_request`, `trip_not_found`, `trip_completed`. GET возвращает `{"positions":[]}` для существующей поездки без точек; порядок - `recorded_at ASC, id ASC`.
+Обязательны оба числа и RFC3339 timestamp; `null`, неизвестные поля, неверные типы и несколько JSON-значений отвергаются. Имена ключей проверяются точно после JSON unescape на обоих уровнях: `Coordinates`/`Latitude` недопустимы. Повторяющиеся ключи, включая эквивалентные escape-написания, дают `400 invalid_request`, без перезаписи значений. Домен проверяет диапазоны и время не более минуты в будущем. Ошибки преобразуются единственным `http/domainerror`: `invalid_request`, `trip_not_found`, `trip_completed`. GET возвращает `{"positions":[]}` для существующей поездки без точек; порядок - `recorded_at ASC, id ASC`.
 
 Usecase вызывает `TxManager`: условный `UPDATE trips ... WHERE status='active'` блокирует строку и обновляет `last_position_at=GREATEST(last_position_at, recorded_at)`, затем вставляется `trip_positions`. В PostgreSQL `GREATEST` игнорирует NULL. Завершение блокирует ту же строку: после ожидания PostgreSQL перепроверяет `active`. Ошибка вставки откатывает timestamp. Поздние координаты сохраняются в маршруте, но timestamp не уменьшают. Только после успешного COMMIT отменяется ожидающий запрос и увеличивается `tripgo.positions.saved`.
 
@@ -194,7 +211,7 @@ time.Ticker → scanner → bounded priority queue → fixed workers → HTTP Pu
 
 `pending` охватывает queued и in-flight. При полной очереди более старая задача вытесняет самую свежую ожидающую; иначе дропается новая. Поиск вытесняемой задачи занимает O(queue size), извлечение/отмена - O(log queue size); для небольшого ограниченного буфера это проще второго heap. При COMMIT координаты queued-задача удаляется сразу вместе с токеном; in-flight получает отмену контекста, но сохраняет дедупликацию до выхода вызова. Отмену уже принятого удалённым сервисом пуша гарантировать нельзя. Вытесненная задача освобождает запись дедупликации и вновь обнаруживается БД.
 
-Семантика метрик: новая принятая задача даёт `stale_checks{result=queued}`; повторная или инвалидированная в текущем обходе - `duplicate`; отклонённая новая - `dropped`. При вытеснении новая считается queued, вытесненная даёт один `position_requests{result=dropped}`. Отклонённая новая также даёт ровно один такой dropped; отмена координатой не считается переполнением.
+Семантика метрик: новая принятая задача даёт `stale_checks{result=queued}`; повторная queued/in-flight задача — `duplicate`; отклонённая новая — `dropped`. При вытеснении новая считается queued, вытесненная даёт один `stale_checks{result=dropped}` с Warn. Инвалидированный свежей координатой SQL-результат пропускается без изменения этих счётчиков. Отмена ожидающей задачи после COMMIT даёт ровно один `position_requests{result=cancelled}`, без duration. Повторный Cancel и отмена отсутствующей задачи не учитываются. In-flight сохраняется в pending до завершения: контекст Push отменяется; фактический неуспешный вызов учитывается как error и имеет duration. Если вызов ещё не начинался, outcome/duration не записываются. Переполнение и shutdown не создают cancelled.
 
 Гейтвей отправляет `kind=REQUEST_POSITION`, `recipient_id=driver_id`, `data.trip_id` и новый UUID `request_id`. Принимает только HTTP 202. `StatusError.Status` различает 400/429/503 и другие ответы; транспортные ошибки сохраняют цепочку `%w`. Ответ закрывается и ограниченно вычитывается; редиректы не создают дополнительных попыток. Transport принадлежит приложению.
 
@@ -207,7 +224,16 @@ CREATE INDEX CONCURRENTLY trips_active_position_idx
 ON trips (COALESCE(last_position_at, started_at), id) WHERE status = 'active';
 ```
 
-Предикат, временное выражение и порядок совпадают с запросом. На 30 000 строках, из которых 250 stale, `EXPLAIN (ANALYZE, BUFFERS)` показал `Index Scan using trips_active_position_idx`; `enable_seqscan` не менялся. Полный план и условия замера - в [отчёте](docs/lab3-verification.md). На очень маленькой таблице PostgreSQL может обоснованно предпочесть seq scan.
+Предикат, временное выражение и порядок совпадают с запросом. На 30 000 строках, из которых 250 stale, `EXPLAIN (ANALYZE, BUFFERS)` показал `Index Scan using trips_active_position_idx` для первой порции и keyset-продолжения; `enable_seqscan` не менялся. Чтобы получить оба плана на собственных изолированных данных, выполните из корня в Linux/WSL:
+
+```bash
+set -a
+. ./.env
+set +a
+go test -race -tags=integration -count=1 -run '^TestStaleIndexExplain$' -v ./internal/repository/trip
+```
+
+Тест создаёт отдельную схему, применяет миграции, заполняет таблицу, выполняет `ANALYZE`, печатает оба плана и удаляет свою схему. На очень маленькой таблице PostgreSQL может обоснованно предпочесть seq scan.
 
 ### Остановка
 
@@ -221,9 +247,9 @@ ON trips (COALESCE(last_position_at, started_at), id) WHERE status = 'active';
 | `tripgo.stale_checks` | counter, result queued/duplicate/dropped | `tripgo_stale_checks_total` |
 | `tripgo.position_requests.queue.size` | gauge, ожидающие | `tripgo_position_requests_queue_size` |
 | `tripgo.position_requests.workers.active` | gauge, in-flight | `tripgo_position_requests_workers_active` |
-| `tripgo.position_requests` | counter, result success/error/dropped | `tripgo_position_requests_total` |
+| `tripgo.position_requests` | counter, result success/error/cancelled | `tripgo_position_requests_total` |
 | `tripgo.position_requests.duration` | histogram, секунды, result success/error | `tripgo_position_requests_duration_seconds_*` |
-| `tripgo.stale_checks.rows` | histogram, число прочитанных строк на тик, без атрибутов | `tripgo_stale_checks_rows_*` |
+| `tripgo.stale_checks.rows_read` | histogram, число прочитанных строк на тик, без атрибутов | `tripgo_stale_checks_rows_read_*` |
 
 В `Grafana → Explore → Prometheus` можно использовать `sum by(result)(rate(tripgo_position_requests_total[1m]))` и gauges из таблицы. Worker создаёт новый корневой `positions.request` со Span Link на `positions.check`; Jaeger показывает его как `FOLLOWS_FROM`. Вложенный HTTP client span распространяет W3C TraceContext. UUID не попадают в metric labels. Все gauges считываются согласованно под mutex. OTel экспортеры работают асинхронно; отказ коллектора логируется и не отменяет бизнес-операции.
 
