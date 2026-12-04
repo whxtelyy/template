@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/whxtelyy/template/internal/usecase/aftercommit"
 )
 
 type Executor interface {
@@ -43,7 +45,8 @@ func (m *Manager) Do(ctx context.Context, fn func(ctx context.Context) error) (e
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 
-	txCtx := context.WithValue(ctx, contextKey{}, tx)
+	txCtx, committed := aftercommit.Scope(context.WithValue(ctx, contextKey{}, tx))
+	defer aftercommit.Abort(txCtx)
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), m.timeout)
@@ -72,6 +75,7 @@ func (m *Manager) Do(ctx context.Context, fn func(ctx context.Context) error) (e
 		return fmt.Errorf("commit transaction: %w", err)
 	}
 	cancelCommit()
+	committed()
 	return nil
 }
 
