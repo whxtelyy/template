@@ -22,4 +22,8 @@ type (
 	clock       interface{ Now() time.Time }
 	invalidator interface{ Cancel(uuid.UUID) }
 	recorder    interface{ RecordSaved(context.Context) }
+	observer    interface {
+		Saved(context.Context, domain.Position)
+	}
+	reservation interface{ BeginSave(uuid.UUID) func() }
 )

@@ -22,7 +22,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 
 COPY --from=builder /out/trip-service /trip-service
 
-EXPOSE 8080
+EXPOSE 8080 9091
 
 USER nonroot:nonroot
 

@@ -159,3 +159,39 @@ func (mr *MockcompletionRecorderMockRecorder) RecordCompleted(arg0 any) *gomock.
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordCompleted", reflect.TypeOf((*MockcompletionRecorder)(nil).RecordCompleted), arg0)
 }
+
+// Mockobserver is a mock of observer interface.
+type Mockobserver struct {
+	ctrl     *gomock.Controller
+	recorder *MockobserverMockRecorder
+	isgomock struct{}
+}
+
+// MockobserverMockRecorder is the mock recorder for Mockobserver.
+type MockobserverMockRecorder struct {
+	mock *Mockobserver
+}
+
+// NewMockobserver creates a new mock instance.
+func NewMockobserver(ctrl *gomock.Controller) *Mockobserver {
+	mock := &Mockobserver{ctrl: ctrl}
+	mock.recorder = &MockobserverMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *Mockobserver) EXPECT() *MockobserverMockRecorder {
+	return m.recorder
+}
+
+// Completed mocks base method.
+func (m *Mockobserver) Completed(arg0 context.Context, arg1 trip.Trip) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Completed", arg0, arg1)
+}
+
+// Completed indicates an expected call of Completed.
+func (mr *MockobserverMockRecorder) Completed(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Completed", reflect.TypeOf((*Mockobserver)(nil).Completed), arg0, arg1)
+}

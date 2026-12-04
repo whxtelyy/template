@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	domain "github.com/whxtelyy/template/internal/domain/trip"
+	"github.com/whxtelyy/template/internal/usecase/aftercommit"
 )
 
 type Request struct {
@@ -83,7 +84,7 @@ func (u *UseCase) Execute(ctx context.Context, req Request) (Result, error) {
 		return Result{}, err
 	}
 	if !replayed && u.metric != nil {
-		u.metric.RecordCreated(ctx)
+		aftercommit.Do(ctx, func() { u.metric.RecordCreated(ctx) })
 	}
 	return Result{Trip: trip, Replayed: replayed}, nil
 }

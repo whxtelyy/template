@@ -104,19 +104,19 @@ func savePosition(ctx context.Context, pool *pgxpool.Pool, p domain.Position) (d
 func TestPositionMigrationsUpDownUp(t *testing.T) {
 	pool, p := positionsPool(t)
 	ctx := context.Background()
-	for range 5 {
-		_, err := p.Down(ctx)
-		require.NoError(t, err)
-	}
+	_, err := p.DownTo(ctx, 0)
+	require.NoError(t, err)
 	var exists bool
 	require.NoError(t, pool.QueryRow(ctx, "SELECT to_regclass(current_schema() || '.trips') IS NOT NULL").Scan(&exists))
 	require.False(t, exists)
-	_, err := p.Up(ctx)
+	_, err = p.Up(ctx)
 	require.NoError(t, err)
 	var index string
 	require.NoError(t, pool.QueryRow(ctx, "SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND indexname='trips_active_position_idx'").Scan(&index))
 	require.Contains(t, index, "COALESCE(last_position_at, started_at)")
 	require.Contains(t, index, "WHERE (status = 'active'::text)")
+	require.NoError(t, pool.QueryRow(ctx, "SELECT to_regclass(current_schema() || '.processed_commands') IS NOT NULL").Scan(&exists))
+	require.True(t, exists)
 }
 
 func TestPositionsAtomicRollbackMonotonicAndSorted(t *testing.T) {

@@ -9,6 +9,8 @@ import (
 )
 
 type Config struct {
+	RPCConfig
+	Messaging             Messaging
 	HTTPAddr              string
 	HTTPReadTimeout       time.Duration
 	HTTPReadHeaderTimeout time.Duration
@@ -63,6 +65,14 @@ type DatabaseConfig struct {
 }
 
 func Load() (Config, error) {
+	messaging, err := loadMessaging()
+	if err != nil {
+		return Config{}, err
+	}
+	rpcConfig, err := loadRPC()
+	if err != nil {
+		return Config{}, err
+	}
 	positions, err := loadPositions()
 	if err != nil {
 		return Config{}, err
@@ -138,6 +148,7 @@ func Load() (Config, error) {
 	}
 
 	return Config{
+		RPCConfig: rpcConfig, Messaging: messaging,
 		Positions:             positions,
 		HTTPAddr:              httpAddr,
 		HTTPReadTimeout:       httpReadTimeout,

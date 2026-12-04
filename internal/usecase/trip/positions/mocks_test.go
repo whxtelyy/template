@@ -235,3 +235,77 @@ func (mr *MockrecorderMockRecorder) RecordSaved(arg0 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordSaved", reflect.TypeOf((*Mockrecorder)(nil).RecordSaved), arg0)
 }
+
+// Mockobserver is a mock of observer interface.
+type Mockobserver struct {
+	ctrl     *gomock.Controller
+	recorder *MockobserverMockRecorder
+	isgomock struct{}
+}
+
+// MockobserverMockRecorder is the mock recorder for Mockobserver.
+type MockobserverMockRecorder struct {
+	mock *Mockobserver
+}
+
+// NewMockobserver creates a new mock instance.
+func NewMockobserver(ctrl *gomock.Controller) *Mockobserver {
+	mock := &Mockobserver{ctrl: ctrl}
+	mock.recorder = &MockobserverMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *Mockobserver) EXPECT() *MockobserverMockRecorder {
+	return m.recorder
+}
+
+// Saved mocks base method.
+func (m *Mockobserver) Saved(arg0 context.Context, arg1 trip.Position) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Saved", arg0, arg1)
+}
+
+// Saved indicates an expected call of Saved.
+func (mr *MockobserverMockRecorder) Saved(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Saved", reflect.TypeOf((*Mockobserver)(nil).Saved), arg0, arg1)
+}
+
+// Mockreservation is a mock of reservation interface.
+type Mockreservation struct {
+	ctrl     *gomock.Controller
+	recorder *MockreservationMockRecorder
+	isgomock struct{}
+}
+
+// MockreservationMockRecorder is the mock recorder for Mockreservation.
+type MockreservationMockRecorder struct {
+	mock *Mockreservation
+}
+
+// NewMockreservation creates a new mock instance.
+func NewMockreservation(ctrl *gomock.Controller) *Mockreservation {
+	mock := &Mockreservation{ctrl: ctrl}
+	mock.recorder = &MockreservationMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *Mockreservation) EXPECT() *MockreservationMockRecorder {
+	return m.recorder
+}
+
+// BeginSave mocks base method.
+func (m *Mockreservation) BeginSave(arg0 uuid.UUID) func() {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BeginSave", arg0)
+	ret0, _ := ret[0].(func())
+	return ret0
+}
+
+// BeginSave indicates an expected call of BeginSave.
+func (mr *MockreservationMockRecorder) BeginSave(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginSave", reflect.TypeOf((*Mockreservation)(nil).BeginSave), arg0)
+}

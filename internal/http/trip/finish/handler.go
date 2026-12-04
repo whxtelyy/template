@@ -22,5 +22,4 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
 		return
 	}
 	shared.WriteJSON(w, http.StatusOK, shared.ToAPITrip(trip))
-	h.logger.InfoContext(r.Context(), "trip finished", "trip_id", trip.ID.String())
 }
