@@ -13,10 +13,11 @@ import (
 
 	"github.com/whxtelyy/template/internal/config"
 	"github.com/whxtelyy/template/internal/container"
+	"github.com/whxtelyy/template/internal/infra/telemetry"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "trip-service")
+	logger := slog.New(telemetry.NewTraceHandler(slog.NewJSONHandler(os.Stdout, nil))).With("service", "trip-service")
 	if err := run(); err != nil {
 		logger.Error("trip service failed", "error", err)
 		os.Exit(1)
@@ -37,14 +38,17 @@ func run() error {
 	var closeCtx context.Context
 	var closeCancel context.CancelFunc
 	defer func() {
-		if closeCtx != nil {
-			app.Close(closeCtx)
-			closeCancel()
-			return
+		if closeCtx == nil {
+			closeCtx, closeCancel = context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-		defer cancel()
-		app.Close(ctx)
+		defer closeCancel()
+		closed := make(chan struct{})
+		go func() { app.Close(closeCtx); close(closed) }()
+		select {
+		case <-closed:
+		case <-closeCtx.Done():
+			app.Logger.Error("shutdown deadline exceeded; process exiting", "error", closeCtx.Err())
+		}
 	}()
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
