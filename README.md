@@ -74,7 +74,7 @@ curl -fsS "http://localhost:8080/api/v1/trips/$TRIP_ID/positions"
 tripgoctl environment logs push-service
 ```
 
-POST координаты должен вернуть `201`, GET — сохранённую точку. Замена `coordinates` на `Coordinates` должна дать `400 invalid_request` без изменения маршрута. Если перестать отправлять координаты, после `POSITION_STALE_AFTER` и очередного тика в логах Push появится `REQUEST_POSITION`. Для повторного создания используйте другой `driver_id` либо завершите предыдущую поездку через `POST /api/v1/trips/{tripId}/finish`.
+POST координаты должен вернуть `201`, GET - сохранённую точку. Замена `coordinates` на `Coordinates` должна дать `400 invalid_request` без изменения маршрута. Если перестать отправлять координаты, после `POSITION_STALE_AFTER` и очередного тика в логах Push появится `REQUEST_POSITION`. Для повторного создания используйте другой `driver_id` либо завершите предыдущую поездку через `POST /api/v1/trips/{tripId}/finish`.
 
 ## Архитектура
 
@@ -151,7 +151,7 @@ tripgo_trips_created_total
 tripgo_trips_completed_total
 ```
 
-Исторические скриншоты **ЛР2**: [трейсы Jaeger](docs/screenshots/Jaeger/) и [метрики Grafana](docs/screenshots/Grafana/). [Снимки первой итерации ЛР3](docs/screenshots/Lab3/README.md) отражают прежнюю семантику метрик. Актуальные снимки ЛР3 после исправлений: [Grafana](docs/screenshots/Lab3-review/overview.png) и [Jaeger](docs/screenshots/Lab3-review/jaeger.png). На Grafana показаны максимумы за окно нагрузки 27.11.2026 12:28:00–12:29:41 (UTC+5): очередь 10, занятых воркеров 2; на Jaeger — worker span и вложенный HTTP Push span.
+Исторические скриншоты **ЛР2**: [трейсы Jaeger](docs/screenshots/Jaeger/) и [метрики Grafana](docs/screenshots/Grafana/). [Снимки первой итерации ЛР3](docs/screenshots/Lab3/README.md) отражают прежнюю семантику метрик. Актуальные снимки ЛР3 после исправлений: [Grafana](docs/screenshots/Lab3-review/overview.png) и [Jaeger](docs/screenshots/Lab3-review/jaeger.png). На Grafana показаны максимумы за окно нагрузки 27.11.2026 12:28:00–12:29:41 (UTC+5): очередь 10, занятых воркеров 2; на Jaeger - worker span и вложенный HTTP Push span.
 
 ## Конфигурация ЛР3
 
@@ -211,7 +211,7 @@ time.Ticker → scanner → bounded priority queue → fixed workers → HTTP Pu
 
 `pending` охватывает queued и in-flight. При полной очереди более старая задача вытесняет самую свежую ожидающую; иначе дропается новая. Поиск вытесняемой задачи занимает O(queue size), извлечение/отмена - O(log queue size); для небольшого ограниченного буфера это проще второго heap. При COMMIT координаты queued-задача удаляется сразу вместе с токеном; in-flight получает отмену контекста, но сохраняет дедупликацию до выхода вызова. Отмену уже принятого удалённым сервисом пуша гарантировать нельзя. Вытесненная задача освобождает запись дедупликации и вновь обнаруживается БД.
 
-Семантика метрик: новая принятая задача даёт `stale_checks{result=queued}`; повторная queued/in-flight задача — `duplicate`; отклонённая новая — `dropped`. При вытеснении новая считается queued, вытесненная даёт один `stale_checks{result=dropped}` с Warn. Инвалидированный свежей координатой SQL-результат пропускается без изменения этих счётчиков. Отмена ожидающей задачи после COMMIT даёт ровно один `position_requests{result=cancelled}`, без duration. Повторный Cancel и отмена отсутствующей задачи не учитываются. In-flight сохраняется в pending до завершения: контекст Push отменяется; фактический неуспешный вызов учитывается как error и имеет duration. Если вызов ещё не начинался, outcome/duration не записываются. Переполнение и shutdown не создают cancelled.
+Семантика метрик: новая принятая задача даёт `stale_checks{result=queued}`; повторная queued/in-flight задача - `duplicate`; отклонённая новая - `dropped`. При вытеснении новая считается queued, вытесненная даёт один `stale_checks{result=dropped}` с Warn. Инвалидированный свежей координатой SQL-результат пропускается без изменения этих счётчиков. Отмена ожидающей задачи после COMMIT даёт ровно один `position_requests{result=cancelled}`, без duration. Повторный Cancel и отмена отсутствующей задачи не учитываются. In-flight сохраняется в pending до завершения: контекст Push отменяется; фактический неуспешный вызов учитывается как error и имеет duration. Если вызов ещё не начинался, outcome/duration не записываются. Переполнение и shutdown не создают cancelled.
 
 Гейтвей отправляет `kind=REQUEST_POSITION`, `recipient_id=driver_id`, `data.trip_id` и новый UUID `request_id`. Принимает только HTTP 202. `StatusError.Status` различает 400/429/503 и другие ответы; транспортные ошибки сохраняют цепочку `%w`. Ответ закрывается и ограниченно вычитывается; редиректы не создают дополнительных попыток. Transport принадлежит приложению.
 
