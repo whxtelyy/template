@@ -2,6 +2,7 @@ package create
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -25,13 +26,14 @@ type Result struct {
 }
 
 type UseCase struct {
+	logger *slog.Logger
 	repo   tripRepository
 	tx     txManager
 	metric creationRecorder
 }
 
-func New(repo tripRepository, tx txManager, metric creationRecorder) *UseCase {
-	return &UseCase{repo: repo, tx: tx, metric: metric}
+func New(repo tripRepository, tx txManager, metric creationRecorder, logger *slog.Logger) *UseCase {
+	return &UseCase{repo: repo, tx: tx, metric: metric, logger: logger}
 }
 
 func (u *UseCase) Execute(ctx context.Context, req Request) (Result, error) {
@@ -83,8 +85,15 @@ func (u *UseCase) Execute(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if !replayed && u.metric != nil {
-		aftercommit.Do(ctx, func() { u.metric.RecordCreated(ctx) })
+	if !replayed {
+		aftercommit.Do(ctx, func() {
+			if u.metric != nil {
+				u.metric.RecordCreated(ctx)
+			}
+			if u.logger != nil {
+				u.logger.InfoContext(ctx, "trip created", "trip_id", trip.ID.String())
+			}
+		})
 	}
 	return Result{Trip: trip, Replayed: replayed}, nil
 }

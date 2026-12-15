@@ -339,6 +339,12 @@ price (int64), started_at, finished_at, occurred_at (RFC3339 UTC). Event ID в �
 но HTTP/gRPC Finish остаётся успешным. Условный UPDATE active → completed защищает
 от повторной публикации при повторном/конкурентном Finish.
 
+При недоступности брокера ответ HTTP/gRPC Finish может задержаться на время
+публикации - до `KAFKA_REQUEST_TIMEOUT` (в `.env.example` по умолчанию `5s`).
+Поездка остаётся завершённой; клиент получает успешный ответ, если его собственный
+дедлайн не истёк. Ошибка публикации записывается в лог и
+`tripgo.events.published{result="error"}`. Transactional outbox относится к ЛР5.
+
 **Окно потери:** процесс может упасть после COMMIT PostgreSQL и до отправки Kafka;
 либо Kafka недоступна и публикация не подтверждена за таймаут. Поездка уже completed,
 повтор Finish не восстанавливает событие. Возможен и неопределённый результат
@@ -348,6 +354,17 @@ price (int64), started_at, finished_at, occurred_at (RFC3339 UTC). Event ID в �
 включая оба числа каждой координаты и issued_at. Неизвестные поля игнорируются,
 в том числе внутри координат. Имена известных полей сопоставляются точно;
 бизнес-валидация выполняется существующим create usecase.
+
+DLQ различает `invalid_message`, `validation_error`, `driver_busy` и
+`processing_error`. `dlq.error` содержит конкретную безопасную ошибку входных
+данных; для внутренних ошибок сохраняется обобщённый текст. Лог DLQ содержит
+исходную ошибку и корректно разобранный `command_id`, без содержимого команды.
+Бизнес-логи `trip created` и `trip finished` записываются общими usecase после
+внешнего COMMIT, содержат `trip_id` и сохраняют контекст трассировки.
+
+Фильтры gRPC ListPositions передаются общему usecase и применяются в PostgreSQL:
+включительные `from`/`to`, `limit=0` без ограничения, порядок `recorded_at, id`.
+HTTP по-прежнему возвращает весь маршрут без дополнительных query-параметров.
 
 Алгоритм inbox (`internal/usecase/trip/command`):
 

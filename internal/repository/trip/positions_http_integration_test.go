@@ -56,7 +56,7 @@ func TestPositionHTTPRejectsCaseWithoutDatabaseOrMetricChanges(t *testing.T) {
 	require.Equal(t, http.StatusCreated, request(valid).Code)
 	before, err := repo.Get(ctx, trip.ID)
 	require.NoError(t, err)
-	route, err := repo.ListPositions(ctx, trip.ID)
+	route, err := repo.ListPositions(ctx, trip.ID, domain.PositionFilter{})
 	require.NoError(t, err)
 	for _, body := range []string{
 		strings.Replace(valid, "coordinates", "Coordinates", 1),
@@ -72,7 +72,7 @@ func TestPositionHTTPRejectsCaseWithoutDatabaseOrMetricChanges(t *testing.T) {
 		after, err := repo.Get(ctx, trip.ID)
 		require.NoError(t, err)
 		require.Equal(t, before.LastPositionAt, after.LastPositionAt)
-		points, err := repo.ListPositions(ctx, trip.ID)
+		points, err := repo.ListPositions(ctx, trip.ID, domain.PositionFilter{})
 		require.NoError(t, err)
 		require.Equal(t, route, points)
 		var count int
@@ -91,7 +91,7 @@ func TestPositionHTTPRejectsCaseWithoutDatabaseOrMetricChanges(t *testing.T) {
 	}
 	require.Equal(t, int64(1), saved)
 	require.Equal(t, http.StatusCreated, request(valid).Code)
-	points, err := repo.ListPositions(ctx, trip.ID)
+	points, err := repo.ListPositions(ctx, trip.ID, domain.PositionFilter{})
 	require.NoError(t, err)
 	require.Len(t, points, 2)
 	for _, tc := range []struct {

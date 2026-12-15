@@ -25,11 +25,11 @@ import (
 )
 
 func validCommand() map[string]any {
-	return map[string]any{"command_id": uuid.NewString(), "user_id": uuid.NewString(), "driver_id": uuid.NewString(), "start_point": map[string]any{latitudeField: 0, longitudeField: 0}, "end_point": map[string]any{latitudeField: 0, longitudeField: 0}, priceField: 0, "issued_at": time.Now().UTC().Format(time.RFC3339Nano)}
+	return map[string]any{commandIDField: uuid.NewString(), "user_id": uuid.NewString(), "driver_id": uuid.NewString(), startPointField: map[string]any{latitudeField: 0, longitudeField: 0}, "end_point": map[string]any{latitudeField: 0, longitudeField: 0}, priceField: 0, issuedAtField: time.Now().UTC().Format(time.RFC3339Nano)}
 }
 
 func TestStrictRequiredFields(t *testing.T) {
-	for _, field := range []string{"command_id", "user_id", "driver_id", "start_point", "end_point", priceField, "issued_at"} {
+	for _, field := range []string{commandIDField, "user_id", "driver_id", startPointField, "end_point", priceField, issuedAtField} {
 		for _, null := range []bool{false, true} {
 			t.Run(field+map[bool]string{false: "missing", true: "null"}[null], func(t *testing.T) {
 				c := validCommand()
@@ -51,7 +51,7 @@ func TestStrictRequiredFields(t *testing.T) {
 	}
 	for _, field := range []string{latitudeField, longitudeField} {
 		c := validCommand()
-		delete(c["start_point"].(map[string]any), field)
+		delete(c[startPointField].(map[string]any), field)
 		raw, err := json.Marshal(c)
 		require.NoError(t, err)
 		_, _, err = decode(raw)

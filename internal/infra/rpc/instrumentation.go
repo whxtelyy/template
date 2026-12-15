@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -54,7 +55,7 @@ func (i *Instrumentation) serve(ctx context.Context, method string, fn func(cont
 	started := time.Now()
 	defer func() {
 		if v := recover(); v != nil {
-			i.logger.ErrorContext(ctx, "gRPC panic", "panic", fmt.Sprint(v))
+			i.logger.ErrorContext(ctx, "gRPC panic", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
 			err = status.Error(codes.Internal, "internal error")
 		}
 		code := status.Code(err)

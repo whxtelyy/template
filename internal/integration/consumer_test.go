@@ -66,7 +66,7 @@ func TestPartitionIndependenceRebalanceAndBrokerLag(t *testing.T) {
 	require.NoError(t, err)
 	repo := repository.NewTripRepository(f.db, time.Second)
 	tx := transaction.NewManager(f.db, pgx.ReadCommitted, time.Second, logger)
-	handler, err := tripcommands.New(command.New(repo, create.New(repo, tx, nil), tx), pub, f.cfg.Messaging.DLQTopic, mp.Meter("test"), tracer, logger)
+	handler, err := tripcommands.New(command.New(repo, create.New(repo, tx, nil, nil), tx), pub, f.cfg.Messaging.DLQTopic, mp.Meter("test"), tracer, logger)
 	require.NoError(t, err)
 	consumer, err := kafka.NewConsumer(f.ctx, kafka.ConsumerConfig{Brokers: f.cfg.Messaging.Brokers, Topic: f.cfg.Messaging.CommandsTopic, Group: f.cfg.Messaging.Group, Workers: 2, BatchSize: 20, Timeout: f.cfg.Messaging.Timeout, RecoveryInterval: f.cfg.Messaging.RecoveryInterval}, handler, f.producer, mp.Meter("test"), logger)
 	require.NoError(t, err)

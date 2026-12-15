@@ -21,7 +21,6 @@ import (
 )
 
 type Providers struct {
-	logger    *slog.Logger
 	Trace     *sdktrace.TracerProvider
 	Metric    *sdkmetric.MeterProvider
 	Created   metric.Int64Counter
@@ -33,16 +32,10 @@ var Version = "dev"
 
 func (p *Providers) RecordCreated(ctx context.Context) {
 	p.Created.Add(ctx, 1)
-	if p.logger != nil {
-		p.logger.InfoContext(ctx, "trip created")
-	}
 }
 
 func (p *Providers) RecordCompleted(ctx context.Context) {
 	p.Completed.Add(ctx, 1)
-	if p.logger != nil {
-		p.logger.InfoContext(ctx, "trip finished")
-	}
 }
 
 func New(ctx context.Context, logger *slog.Logger) (*Providers, error) {
@@ -92,7 +85,7 @@ func New(ctx context.Context, logger *slog.Logger) (*Providers, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Providers{Trace: tp, Metric: mp, Created: created, Completed: completed, logger: logger}, nil
+	return &Providers{Trace: tp, Metric: mp, Created: created, Completed: completed}, nil
 }
 
 func (p *Providers) Shutdown(ctx context.Context) error {

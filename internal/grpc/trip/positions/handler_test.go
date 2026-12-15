@@ -40,7 +40,7 @@ func TestMethods(t *testing.T) {
 					_, err = h.AddPosition(ctx, nil)
 					require.Equal(t, codes.InvalidArgument, status.Code(err))
 				} else {
-					u.EXPECT().List(gomock.Any(), id).Return([]domain.Position{p}, tc.err)
+					u.EXPECT().List(gomock.Any(), id, domain.PositionFilter{}).Return([]domain.Position{p}, tc.err)
 					out, err := h.ListPositions(ctx, &pb.ListPositionsRequest{TripId: id.String()})
 					require.Equal(t, tc.code, status.Code(err))
 					if err == nil {
@@ -60,12 +60,15 @@ func TestListBounds(t *testing.T) {
 	id := uuid.New()
 	at := time.Now().UTC()
 	ctx := context.Background()
-	u.EXPECT().List(gomock.Any(), id).Return([]domain.Position{{ID: 1, RecordedAt: at.Add(-time.Second)}, {ID: 2, RecordedAt: at}, {ID: 3, RecordedAt: at.Add(time.Second)}}, nil)
+	u.EXPECT().List(gomock.Any(), id, domain.PositionFilter{From: at, To: at.Add(time.Second), Limit: 1}).Return([]domain.Position{{ID: 2, RecordedAt: at}}, nil)
 	p, err := h.ListPositions(ctx, &pb.ListPositionsRequest{TripId: id.String(), From: timestamppb.New(at), To: timestamppb.New(at.Add(time.Second)), Limit: 1})
 	require.NoError(t, err)
 	require.Len(t, p.Positions, 1)
 	require.Equal(t, int64(2), p.Positions[0].Id)
 	for _, r := range []*pb.ListPositionsRequest{{TripId: id.String(), Limit: -1}, {TripId: id.String(), From: &timestamppb.Timestamp{Seconds: 253402300800}}, {TripId: id.String(), From: timestamppb.New(at), To: timestamppb.New(at.Add(-time.Second))}} {
+		if r.From == nil || r.From.CheckValid() == nil {
+			u.EXPECT().List(gomock.Any(), id, gomock.Any()).Return(nil, &domain.ValidationError{Field: "range or limit", Reason: "missing or invalid value"})
+		}
 		_, err := h.ListPositions(ctx, r)
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
 	}

@@ -125,7 +125,7 @@ func TestListResponses(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			uc := NewMockusecase(gomock.NewController(t))
-			uc.EXPECT().List(gomock.Any(), id).Return(tc.points, tc.err)
+			uc.EXPECT().List(gomock.Any(), id, domain.PositionFilter{}).Return(tc.points, tc.err)
 			w := httptest.NewRecorder()
 			New(uc, slog.Default()).List(w, httptest.NewRequest(http.MethodGet, "/positions", nil), id)
 			require.Equal(t, tc.status, w.Code)

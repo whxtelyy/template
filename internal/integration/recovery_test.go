@@ -73,7 +73,7 @@ func TestConsumerResumesAfterRejectedDLQAcknowledgement(t *testing.T) {
 	require.NoError(t, err)
 	repo := repository.NewTripRepository(f.db, time.Second)
 	tx := transaction.NewManager(f.db, pgx.ReadCommitted, time.Second, logger)
-	handler, err := tripcommands.New(command.New(repo, create.New(repo, tx, nil), tx), pub, f.cfg.Messaging.DLQTopic, meter, tracenoop.NewTracerProvider().Tracer("recovery"), logger)
+	handler, err := tripcommands.New(command.New(repo, create.New(repo, tx, nil, nil), tx), pub, f.cfg.Messaging.DLQTopic, meter, tracenoop.NewTracerProvider().Tracer("recovery"), logger)
 	require.NoError(t, err)
 	consumer, err := kafka.NewConsumer(f.ctx, kafka.ConsumerConfig{Brokers: f.cfg.Messaging.Brokers, Topic: topic, Group: group, Workers: 2, BatchSize: 20, Timeout: time.Second, RecoveryInterval: 500 * time.Millisecond}, handler, producer, meter, logger)
 	require.NoError(t, err)

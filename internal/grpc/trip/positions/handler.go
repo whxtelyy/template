@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	domain "github.com/whxtelyy/template/internal/domain/trip"
 	pb "github.com/whxtelyy/template/internal/generated/trip/v1"
 	"github.com/whxtelyy/template/internal/grpc/domainerror"
 	"github.com/whxtelyy/template/internal/grpc/trip/convert"
@@ -43,22 +44,13 @@ func (h *Handler) ListPositions(ctx context.Context, req *pb.ListPositionsReques
 			return nil, domainerror.From(err)
 		}
 	}
-	if req.GetLimit() < 0 || (!from.IsZero() && !to.IsZero() && from.After(to)) {
-		return nil, domainerror.From(convert.Invalid("range or limit"))
-	}
-	all, err := h.usecase.List(ctx, id)
+	all, err := h.usecase.List(ctx, id, domain.PositionFilter{From: from, To: to, Limit: req.GetLimit()})
 	if err != nil {
 		return nil, domainerror.From(err)
 	}
 	result := &pb.ListPositionsResponse{}
 	for _, p := range all {
-		if (!from.IsZero() && p.RecordedAt.Before(from)) || (!to.IsZero() && p.RecordedAt.After(to)) {
-			continue
-		}
 		result.Positions = append(result.Positions, convert.ProtoPosition(p))
-		if req.GetLimit() > 0 && len(result.Positions) >= int(req.GetLimit()) {
-			break
-		}
 	}
 	return result, nil
 }

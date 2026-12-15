@@ -74,9 +74,12 @@ func (u *UseCase) Save(ctx context.Context, p domain.Position) (domain.Position,
 	return saved, nil
 }
 
-func (u *UseCase) List(ctx context.Context, id uuid.UUID) ([]domain.Position, error) {
+func (u *UseCase) List(ctx context.Context, id uuid.UUID, filter domain.PositionFilter) ([]domain.Position, error) {
+	if err := filter.Validate(); err != nil {
+		return nil, err
+	}
 	if _, err := u.repo.Get(ctx, id); err != nil {
 		return nil, err
 	}
-	return u.repo.ListPositions(ctx, id)
+	return u.repo.ListPositions(ctx, id, filter)
 }

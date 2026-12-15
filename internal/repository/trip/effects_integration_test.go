@@ -3,6 +3,7 @@
 package trip
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -42,7 +43,8 @@ func TestFinishRollbackAndFailedPublish(t *testing.T) {
 	sub, un, err := hub.Subscribe(trip.ID)
 	require.NoError(t, err)
 	defer un()
-	uc := finish.New(repo, tx, nil, hub, pub)
+	var logs bytes.Buffer
+	uc := finish.New(repo, tx, nil, slog.New(slog.NewJSONHandler(&logs, nil)), hub, pub)
 	err = tx.Do(ctx, func(ctx context.Context) error {
 		_, err := uc.Execute(ctx, trip.ID)
 		require.NoError(t, err)
@@ -54,6 +56,7 @@ func TestFinishRollbackAndFailedPublish(t *testing.T) {
 		return errors.New("abort")
 	})
 	require.Error(t, err)
+	require.Empty(t, logs.String())
 	after, err := repo.Get(ctx, trip.ID)
 	require.NoError(t, err)
 	require.Equal(t, domain.StatusActive, after.Status)
@@ -83,4 +86,6 @@ func TestFinishRollbackAndFailedPublish(t *testing.T) {
 		}
 	}
 	require.Equal(t, int64(1), failures)
+	require.Equal(t, 1, bytes.Count(logs.Bytes(), []byte(`"msg":"trip finished"`)))
+	require.Contains(t, logs.String(), `"trip_id":"`+trip.ID.String()+`"`)
 }

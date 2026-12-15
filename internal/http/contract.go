@@ -23,5 +23,5 @@ type readiness interface{ Ping(context.Context) error }
 
 type positionsUseCase interface {
 	Save(context.Context, domain.Position) (domain.Position, error)
-	List(context.Context, uuid.UUID) ([]domain.Position, error)
+	List(context.Context, uuid.UUID, domain.PositionFilter) ([]domain.Position, error)
 }

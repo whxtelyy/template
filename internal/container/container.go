@@ -204,9 +204,9 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, err
 	}
 	hub := watch.New(cfg.Messaging.StreamBuffer)
-	createUC := create.New(repo, txManager, providers)
+	createUC := create.New(repo, txManager, providers, logger)
 	getUC := get.New(repo)
-	finishUC := finish.New(repo, txManager, providers, hub, publisher)
+	finishUC := finish.New(repo, txManager, providers, logger, hub, publisher)
 	positionsUC := positionsuc.New(repo, txManager, positions.Clock{}, worker, positionMetrics, hub)
 	handler := httpapi.NewHandler(createUC, getUC, finishUC, positionsUC, pool, logger, cfg.Database.QueryTimeout)
 	metrics, err := middleware.Metrics(providers.Metric.Meter("trip-service/http"))

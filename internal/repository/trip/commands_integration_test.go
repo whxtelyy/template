@@ -3,8 +3,11 @@
 package trip
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -29,7 +32,8 @@ func TestConcurrentInboxAndDuplicateAfterFinish(t *testing.T) {
 	defer func() { _ = mp.Shutdown(context.Background()) }()
 	created, err := mp.Meter("test").Int64Counter("created")
 	require.NoError(t, err)
-	uc := command.New(repo, create.New(repo, tx, &telemetry.Providers{Created: created}), tx)
+	var logs bytes.Buffer
+	uc := command.New(repo, create.New(repo, tx, &telemetry.Providers{Created: created}, slog.New(slog.NewJSONHandler(&logs, nil))), tx)
 	id := uuid.New()
 	req := create.Request{UserID: uuid.New(), DriverID: uuid.New()}
 	ctx := context.Background()
@@ -52,7 +56,7 @@ func TestConcurrentInboxAndDuplicateAfterFinish(t *testing.T) {
 	require.Equal(t, 1, duplicates)
 	var tripID uuid.UUID
 	require.NoError(t, pool.QueryRow(ctx, "SELECT trip_id FROM processed_commands WHERE command_id=$1", id).Scan(&tripID))
-	_, err = finish.New(repo, tx, nil).Execute(ctx, tripID)
+	_, err = finish.New(repo, tx, nil, nil).Execute(ctx, tripID)
 	require.NoError(t, err)
 	duplicate, err := uc.Execute(ctx, id, req)
 	require.NoError(t, err)
@@ -64,6 +68,12 @@ func TestConcurrentInboxAndDuplicateAfterFinish(t *testing.T) {
 	require.NoError(t, reader.Collect(ctx, &data))
 	sum := data.ScopeMetrics[0].Metrics[0].Data.(metricdata.Sum[int64])
 	require.Equal(t, int64(1), sum.DataPoints[0].Value)
+	var entry map[string]any
+	decoder := json.NewDecoder(&logs)
+	require.NoError(t, decoder.Decode(&entry))
+	require.False(t, decoder.More(), "Kafka duplicates must not log creation twice")
+	require.Equal(t, "trip created", entry["msg"])
+	require.Equal(t, tripID.String(), entry["trip_id"])
 }
 
 func TestInboxFailureAndOuterRollbackAreAtomic(t *testing.T) {
@@ -78,7 +88,8 @@ func TestInboxFailureAndOuterRollbackAreAtomic(t *testing.T) {
 			defer func() { _ = mp.Shutdown(ctx) }()
 			metric, err := mp.Meter("test").Int64Counter("created")
 			require.NoError(t, err)
-			uc := command.New(repo, create.New(repo, tx, &telemetry.Providers{Created: metric}), tx)
+			var logs bytes.Buffer
+			uc := command.New(repo, create.New(repo, tx, &telemetry.Providers{Created: metric}, slog.New(slog.NewJSONHandler(&logs, nil))), tx)
 			if cause == "inbox constraint" {
 				_, err := pool.Exec(ctx, "ALTER TABLE processed_commands ADD CONSTRAINT force_test_failure CHECK (false)")
 				require.NoError(t, err)
@@ -93,6 +104,7 @@ func TestInboxFailureAndOuterRollbackAreAtomic(t *testing.T) {
 				return errors.New("abort outer transaction")
 			})
 			require.Error(t, err)
+			require.Empty(t, logs.String(), "creation log must wait for outer COMMIT")
 			for _, table := range []string{"trips", "processed_commands", "trip_status_history"} {
 				var count int
 				require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count))

@@ -178,6 +178,19 @@ func TestHTTPGRPCAndCompletedEvent(t *testing.T) {
 	positions, err := f.rpc.ListPositions(f.ctx, &pb.ListPositionsRequest{TripId: id})
 	require.NoError(t, err)
 	require.Len(t, positions.Positions, 2)
+	filtered, err := f.rpc.ListPositions(f.ctx, &pb.ListPositionsRequest{TripId: id, From: positions.Positions[0].RecordedAt, To: positions.Positions[1].RecordedAt, Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, filtered.Positions, 1)
+	require.Equal(t, positions.Positions[0].Id, filtered.Positions[0].Id)
+	routeRequest, err := http.NewRequestWithContext(f.ctx, http.MethodGet, f.httpURL+"/api/v1/trips/"+id+"/positions", nil)
+	require.NoError(t, err)
+	response, err := http.DefaultClient.Do(routeRequest)
+	require.NoError(t, err)
+	var httpRoute struct{ Positions []json.RawMessage }
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&httpRoute))
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.Len(t, httpRoute.Positions, 2)
 	var wg sync.WaitGroup
 	codes := make(chan int, 2)
 	for range 2 {
@@ -246,7 +259,12 @@ func TestRealCommandDuplicateDLQAndFollowingMessage(t *testing.T) {
 		return []byte(fmt.Sprintf(`{"command_id":%q,"user_id":%q,"driver_id":%q,"start_point":{"latitude":0,"longitude":0},"end_point":{"latitude":1,"longitude":1},"price":0,"issued_at":%q}`, ids[n], uuid.New(), drivers[n], time.Now().UTC().Format(time.RFC3339Nano)))
 	}
 	first := commandBody(0)
-	for _, body := range [][]byte{first, first, []byte(`{broken`), commandBody(1)} {
+	var busy map[string]any
+	require.NoError(t, json.Unmarshal(first, &busy))
+	busy["command_id"] = uuid.NewString()
+	busyBody, err := json.Marshal(busy)
+	require.NoError(t, err)
+	for _, body := range [][]byte{first, first, []byte(`{broken`), busyBody, commandBody(1)} {
 		require.NoError(t, publisher.Publish(ctx, &kgo.Record{Topic: f.cfg.Messaging.CommandsTopic, Partition: 0, Key: []byte(drivers[0].String()), Value: body, Headers: []kgo.RecordHeader{{Key: "content-type", Value: []byte("application/json")}}}))
 	}
 	ticker := time.NewTicker(20 * time.Millisecond)
@@ -266,25 +284,33 @@ func TestRealCommandDuplicateDLQAndFollowingMessage(t *testing.T) {
 	var count int
 	require.NoError(t, f.db.QueryRow(f.ctx, "SELECT count(*) FROM trips").Scan(&count))
 	require.Equal(t, 2, count)
-	found := false
-	for !found {
+	found := map[string]bool{}
+	for len(found) < 2 {
 		batch := f.reader.PollRecords(f.ctx, 10)
 		require.Empty(t, batch.Errors())
 		batch.EachRecord(func(r *kgo.Record) {
 			if r.Topic == f.cfg.Messaging.DLQTopic {
-				require.Equal(t, []byte(`{broken`), r.Value)
 				h := kafka.Headers(r.Headers)
+				reason := h.Get("dlq.reason")
+				if reason == "invalid_message" {
+					require.Equal(t, []byte(`{broken`), r.Value)
+					require.Equal(t, "invalid JSON object", h.Get("dlq.error"))
+				} else {
+					require.Equal(t, "driver_busy", reason)
+					require.Equal(t, busyBody, r.Value)
+					require.Equal(t, "driver busy", h.Get("dlq.error"))
+				}
 				for _, key := range []string{"dlq.reason", "dlq.error", "dlq.original_topic", "dlq.original_partition", "dlq.original_offset", "dlq.occurred_at"} {
 					require.NotEmpty(t, h.Get(key))
 				}
-				found = true
+				found[reason] = true
 			}
 		})
 	}
 	for {
 		offsets, err := f.admin.FetchOffsets(f.ctx, f.cfg.Messaging.Group)
 		require.NoError(t, err)
-		if offsets[f.cfg.Messaging.CommandsTopic][0].At == 4 {
+		if offsets[f.cfg.Messaging.CommandsTopic][0].At == 5 {
 			break
 		}
 		select {

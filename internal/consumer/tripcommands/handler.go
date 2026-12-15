@@ -43,6 +43,11 @@ type point struct {
 	Longitude *float64 `json:"longitude"`
 }
 
+// inputError contains only messages controlled by this decoder, never payloads.
+type inputError string
+
+func (e inputError) Error() string { return string(e) }
+
 func (p *point) UnmarshalJSON(body []byte) error {
 	return exactFields(body, map[string]any{"latitude": &p.Latitude, "longitude": &p.Longitude})
 }
@@ -53,15 +58,19 @@ func (p *point) UnmarshalJSON(body []byte) error {
 func exactFields(body []byte, fields map[string]any) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(body, &raw); err != nil {
-		return fmt.Errorf("invalid JSON: %w", err)
+		return inputError("invalid JSON object")
 	}
 	for name, dst := range fields {
 		value, ok := raw[name]
 		if !ok || string(value) == "null" {
-			return fmt.Errorf("missing required field %s", name)
+			return inputError("missing required field " + name)
 		}
 		if err := json.Unmarshal(value, dst); err != nil {
-			return fmt.Errorf("invalid %s: %w", name, err)
+			var input inputError
+			if errors.As(err, &input) {
+				return input
+			}
+			return inputError("invalid " + name)
 		}
 	}
 	return nil
@@ -84,18 +93,18 @@ func decode(body []byte) (uuid.UUID, create.Request, error) {
 	}
 	id, err := uuid.Parse(c.CommandID)
 	if err != nil || id == uuid.Nil {
-		return uuid.Nil, create.Request{}, fmt.Errorf("invalid command_id")
+		return uuid.Nil, create.Request{}, inputError("invalid command_id")
 	}
 	user, err := uuid.Parse(c.UserID)
 	if err != nil || user == uuid.Nil {
-		return uuid.Nil, create.Request{}, fmt.Errorf("invalid user_id")
+		return id, create.Request{}, inputError("invalid user_id")
 	}
 	driver, err := uuid.Parse(c.DriverID)
 	if err != nil || driver == uuid.Nil {
-		return uuid.Nil, create.Request{}, fmt.Errorf("invalid driver_id")
+		return id, create.Request{}, inputError("invalid driver_id")
 	}
 	if c.Price == nil || c.IssuedAt == nil || c.IssuedAt.IsZero() || c.Start == nil || c.End == nil || c.Start.Latitude == nil || c.Start.Longitude == nil || c.End.Latitude == nil || c.End.Longitude == nil {
-		return uuid.Nil, create.Request{}, fmt.Errorf("missing required command fields")
+		return id, create.Request{}, inputError("missing required command fields")
 	}
 	return id, create.Request{UserID: user, DriverID: driver, StartPoint: domain.Coordinates{Latitude: *c.Start.Latitude, Longitude: *c.Start.Longitude}, EndPoint: domain.Coordinates{Latitude: *c.End.Latitude, Longitude: *c.End.Longitude}, Price: *c.Price}, nil
 }
@@ -105,6 +114,16 @@ func (h *Handler) Process(ctx context.Context, record *kgo.Record) error {
 	ctx, span := h.tracer.Start(ctx, "consume", trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(attribute.String("messaging.destination.name", record.Topic)))
 	defer span.End()
 	id, req, err := decode(record.Value)
+	if err != nil && id == uuid.Nil {
+		// A later field may fail validation after a valid command_id was read.
+		var fields map[string]json.RawMessage
+		var rawID string
+		if json.Unmarshal(record.Value, &fields) == nil && json.Unmarshal(fields["command_id"], &rawID) == nil {
+			if parsed, parseErr := uuid.Parse(rawID); parseErr == nil {
+				id = parsed
+			}
+		}
+	}
 	var duplicate bool
 	reason := "invalid_message"
 	if err == nil {
@@ -113,6 +132,9 @@ func (h *Handler) Process(ctx context.Context, record *kgo.Record) error {
 		var validation *domain.ValidationError
 		if errors.As(err, &validation) {
 			reason = "validation_error"
+		}
+		if errors.Is(err, domain.ErrDriverBusy) {
+			reason = "driver_busy"
 		}
 	}
 	result := "ok"
@@ -124,7 +146,11 @@ func (h *Handler) Process(ctx context.Context, record *kgo.Record) error {
 	}
 	if err != nil {
 		span.RecordError(err)
-		h.logger.ErrorContext(ctx, "command sent to DLQ", "reason", reason, "topic", record.Topic, "partition", record.Partition, "offset", record.Offset)
+		attrs := []any{"reason", reason, "topic", record.Topic, "partition", record.Partition, "offset", record.Offset, "error", err}
+		if id != uuid.Nil {
+			attrs = append(attrs, "command_id", id.String())
+		}
+		h.logger.ErrorContext(ctx, "command sent to DLQ", attrs...)
 		// Do not expose SQL, credentials, or payloads in error headers.
 		dlq := &kgo.Record{Topic: h.dlq, Key: record.Key, Value: record.Value, Headers: append([]kgo.RecordHeader(nil), record.Headers...)}
 		for key, value := range map[string]string{"dlq.reason": reason, "dlq.error": safeError(err), "dlq.original_topic": record.Topic, "dlq.original_partition": strconv.Itoa(int(record.Partition)), "dlq.original_offset": strconv.FormatInt(record.Offset, 10), "dlq.occurred_at": time.Now().UTC().Format(time.RFC3339Nano)} {
@@ -140,8 +166,11 @@ func (h *Handler) Process(ctx context.Context, record *kgo.Record) error {
 }
 
 func safeError(err error) string {
+	var input inputError
 	var validation *domain.ValidationError
 	switch {
+	case errors.As(err, &input):
+		return input.Error()
 	case errors.As(err, &validation):
 		return validation.Error()
 	case errors.Is(err, domain.ErrDriverBusy):

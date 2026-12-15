@@ -93,13 +93,13 @@ func TestFinishWaitsForCommittedPositionNotifications(t *testing.T) {
 				case <-ctx.Done():
 					t.Fatal("position COMMIT not observed")
 				}
-				points, err := repo.ListPositions(ctx, trip.ID)
+				points, err := repo.ListPositions(ctx, trip.ID, domain.PositionFilter{})
 				require.NoError(t, err)
 				require.Len(t, points, 2)
 			} else {
 				require.Error(t, <-done)
 			}
-			_, err = finish.New(repo, tx, nil, hub).Execute(ctx, trip.ID)
+			_, err = finish.New(repo, tx, nil, nil, hub).Execute(ctx, trip.ID)
 			require.NoError(t, err)
 			if commit {
 				close(release)
