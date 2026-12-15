@@ -2,20 +2,24 @@ package finish
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/google/uuid"
 
 	domain "github.com/whxtelyy/template/internal/domain/trip"
+	"github.com/whxtelyy/template/internal/usecase/aftercommit"
 )
 
 type UseCase struct {
-	repo   tripRepository
-	tx     txManager
-	metric completionRecorder
+	logger    *slog.Logger
+	repo      tripRepository
+	tx        txManager
+	metric    completionRecorder
+	observers []observer
 }
 
-func New(repo tripRepository, tx txManager, metric completionRecorder) *UseCase {
-	return &UseCase{repo: repo, tx: tx, metric: metric}
+func New(repo tripRepository, tx txManager, metric completionRecorder, logger *slog.Logger, observers ...observer) *UseCase {
+	return &UseCase{repo: repo, tx: tx, metric: metric, logger: logger, observers: observers}
 }
 
 func (u *UseCase) Execute(ctx context.Context, id uuid.UUID) (domain.Trip, error) {
@@ -39,8 +43,16 @@ func (u *UseCase) Execute(ctx context.Context, id uuid.UUID) (domain.Trip, error
 	if err != nil {
 		return domain.Trip{}, err
 	}
-	if u.metric != nil {
-		u.metric.RecordCompleted(ctx)
-	}
+	aftercommit.Do(ctx, func() {
+		if u.logger != nil {
+			u.logger.InfoContext(ctx, "trip finished", "trip_id", trip.ID.String())
+		}
+		if u.metric != nil {
+			u.metric.RecordCompleted(ctx)
+		}
+		for _, observer := range u.observers {
+			observer.Completed(ctx, trip)
+		}
+	})
 	return trip, nil
 }

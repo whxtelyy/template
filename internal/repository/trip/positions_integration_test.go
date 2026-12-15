@@ -104,19 +104,19 @@ func savePosition(ctx context.Context, pool *pgxpool.Pool, p domain.Position) (d
 func TestPositionMigrationsUpDownUp(t *testing.T) {
 	pool, p := positionsPool(t)
 	ctx := context.Background()
-	for range 5 {
-		_, err := p.Down(ctx)
-		require.NoError(t, err)
-	}
+	_, err := p.DownTo(ctx, 0)
+	require.NoError(t, err)
 	var exists bool
 	require.NoError(t, pool.QueryRow(ctx, "SELECT to_regclass(current_schema() || '.trips') IS NOT NULL").Scan(&exists))
 	require.False(t, exists)
-	_, err := p.Up(ctx)
+	_, err = p.Up(ctx)
 	require.NoError(t, err)
 	var index string
 	require.NoError(t, pool.QueryRow(ctx, "SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND indexname='trips_active_position_idx'").Scan(&index))
 	require.Contains(t, index, "COALESCE(last_position_at, started_at)")
 	require.Contains(t, index, "WHERE (status = 'active'::text)")
+	require.NoError(t, pool.QueryRow(ctx, "SELECT to_regclass(current_schema() || '.processed_commands') IS NOT NULL").Scan(&exists))
+	require.True(t, exists)
 }
 
 func TestPositionsAtomicRollbackMonotonicAndSorted(t *testing.T) {
@@ -137,7 +137,7 @@ func TestPositionsAtomicRollbackMonotonicAndSorted(t *testing.T) {
 	got, err := repo.Get(ctx, trip.ID)
 	require.NoError(t, err)
 	require.True(t, now.Equal(*got.LastPositionAt))
-	points, err := repo.ListPositions(ctx, trip.ID)
+	points, err := repo.ListPositions(ctx, trip.ID, domain.PositionFilter{})
 	require.NoError(t, err)
 	require.Equal(t, []int64{old.ID, first.ID, third.ID}, []int64{points[0].ID, points[1].ID, points[2].ID})
 	p.RecordedAt = now.Add(time.Hour)
@@ -147,7 +147,7 @@ func TestPositionsAtomicRollbackMonotonicAndSorted(t *testing.T) {
 	got, err = repo.Get(ctx, trip.ID)
 	require.NoError(t, err)
 	require.True(t, now.Equal(*got.LastPositionAt))
-	points, err = repo.ListPositions(ctx, trip.ID)
+	points, err = repo.ListPositions(ctx, trip.ID, domain.PositionFilter{})
 	require.NoError(t, err)
 	require.Len(t, points, 3)
 	p.Coordinates.Latitude = 0
@@ -202,7 +202,7 @@ func TestConcurrentPositionsAndFinish(t *testing.T) {
 	waitForRowLock(t, pool)
 	require.NoError(t, tx.Commit(ctx))
 	require.ErrorIs(t, <-result, domain.ErrTripCompleted)
-	points, err := repo.ListPositions(ctx, trip.ID)
+	points, err := repo.ListPositions(ctx, trip.ID, domain.PositionFilter{})
 	require.NoError(t, err)
 	require.Len(t, points, 2)
 	// Reverse ordering: a position holds the row until COMMIT, then Finish succeeds.
@@ -334,7 +334,7 @@ func TestPositionExplicitTransactionRollback(t *testing.T) {
 	got, err := repo.Get(ctx, trip.ID)
 	require.NoError(t, err)
 	require.Nil(t, got.LastPositionAt)
-	points, err := repo.ListPositions(ctx, trip.ID)
+	points, err := repo.ListPositions(ctx, trip.ID, domain.PositionFilter{})
 	require.NoError(t, err)
 	require.Empty(t, points)
 }

@@ -19,3 +19,7 @@ type txManager interface {
 }
 
 type completionRecorder interface{ RecordCompleted(context.Context) }
+
+type observer interface {
+	Completed(context.Context, domain.Trip)
+}

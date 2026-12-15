@@ -11,5 +11,5 @@ import (
 //go:generate go tool mockgen -source=contract.go -destination=mocks_test.go -package=positions
 type usecase interface {
 	Save(context.Context, domain.Position) (domain.Position, error)
-	List(context.Context, uuid.UUID) ([]domain.Position, error)
+	List(context.Context, uuid.UUID, domain.PositionFilter) ([]domain.Position, error)
 }

@@ -13,6 +13,19 @@ type Position struct {
 	RecordedAt  time.Time
 }
 
+// PositionFilter uses inclusive bounds; zero values leave each bound unlimited.
+type PositionFilter struct {
+	From, To time.Time
+	Limit    int32
+}
+
+func (f PositionFilter) Validate() error {
+	if f.Limit < 0 || (!f.From.IsZero() && !f.To.IsZero() && f.From.After(f.To)) {
+		return &ValidationError{Field: "range or limit", Reason: "missing or invalid value"}
+	}
+	return nil
+}
+
 func (t Trip) CanRecordPosition() error {
 	if t.Status != StatusActive {
 		return ErrTripCompleted

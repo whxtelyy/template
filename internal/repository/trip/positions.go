@@ -46,13 +46,29 @@ func (r *TripRepository) SavePosition(ctx context.Context, p domain.Position) (d
 	return p, nil
 }
 
-func (r *TripRepository) ListPositions(ctx context.Context, id uuid.UUID) ([]domain.Position, error) {
+func (r *TripRepository) ListPositions(ctx context.Context, id uuid.UUID, filter domain.PositionFilter) ([]domain.Position, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.queryTimeout)
 	defer cancel()
 	executor := transaction.ExecutorFromContext(ctx, r.pool)
-	query, args, err := squirrel.StatementBuilder.PlaceholderFormat(squirrel.Dollar).
+	b := squirrel.StatementBuilder.PlaceholderFormat(squirrel.Dollar).
 		Select("id", "trip_id", "latitude", "longitude", "recorded_at").From("trip_positions").
-		Where(squirrel.Eq{"trip_id": id}).OrderBy("recorded_at ASC", "id ASC").ToSql()
+		Where(squirrel.Eq{"trip_id": id}).OrderBy("recorded_at ASC", "id ASC")
+	if !filter.From.IsZero() {
+		// PostgreSQL stores microseconds. Round the lower bound up so pgx's
+		// truncation cannot include a point that precedes a nanosecond bound.
+		from := filter.From.Truncate(time.Microsecond)
+		if from.Before(filter.From) {
+			from = from.Add(time.Microsecond)
+		}
+		b = b.Where(squirrel.GtOrEq{"recorded_at": from})
+	}
+	if !filter.To.IsZero() {
+		b = b.Where(squirrel.LtOrEq{"recorded_at": filter.To.Truncate(time.Microsecond)})
+	}
+	if filter.Limit > 0 {
+		b = b.Suffix("LIMIT ?", filter.Limit)
+	}
+	query, args, err := b.ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build positions query: %w", err)
 	}

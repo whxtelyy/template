@@ -30,8 +30,13 @@ type Providers struct {
 // Version can be set at build time with -ldflags -X.
 var Version = "dev"
 
-func (p *Providers) RecordCreated(ctx context.Context)   { p.Created.Add(ctx, 1) }
-func (p *Providers) RecordCompleted(ctx context.Context) { p.Completed.Add(ctx, 1) }
+func (p *Providers) RecordCreated(ctx context.Context) {
+	p.Created.Add(ctx, 1)
+}
+
+func (p *Providers) RecordCompleted(ctx context.Context) {
+	p.Completed.Add(ctx, 1)
+}
 
 func New(ctx context.Context, logger *slog.Logger) (*Providers, error) {
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
