@@ -11,6 +11,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	"google.golang.org/grpc"
+
 	"github.com/whxtelyy/template/internal/config"
 	"github.com/whxtelyy/template/internal/container"
 	"github.com/whxtelyy/template/internal/infra/telemetry"
@@ -54,28 +56,31 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	serveResult := make(chan error, 1)
-	go func() { serveResult <- app.Server.Serve(listener) }()
+	grpcListener, err := net.Listen("tcp", cfg.GRPCAddr)
+	if err != nil {
+		_ = listener.Close()
+		return fmt.Errorf("listen gRPC: %w", err)
+	}
+	serveResult := make(chan error, 2)
+	go func() { serveResult <- serveError("HTTP", app.Server.Serve(listener)) }()
+	go func() { serveResult <- serveError("gRPC", app.GRPC.Serve(grpcListener)) }()
 	app.Logger.Info("http server started", "addr", cfg.HTTPAddr)
+	app.Logger.Info("grpc server started", "addr", cfg.GRPCAddr)
 	select {
 	case err := <-serveResult:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("serve HTTP: %w", err)
-		}
-		return nil
+		return err
 	case <-ctx.Done():
-		app.Logger.Info("http server shutting down")
+		app.Logger.Info("service shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		closeCtx = shutdownCtx
 		closeCancel = cancel
-		if err := app.Server.Shutdown(shutdownCtx); err != nil {
-			_ = app.Server.Close()
-			return fmt.Errorf("shutdown HTTP: %w", err)
-		}
-		if err := <-serveResult; err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("serve HTTP: %w", err)
-		}
-		app.Logger.Info("http server stopped")
 		return nil
 	}
+}
+
+func serveError(transport string, err error) error {
+	if err == nil || errors.Is(err, http.ErrServerClosed) || errors.Is(err, grpc.ErrServerStopped) {
+		return nil
+	}
+	return fmt.Errorf("serve %s: %w", transport, err)
 }

@@ -55,7 +55,5 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request, params api.Crea
 	shared.WriteJSON(w, status, shared.ToAPITrip(result.Trip))
 	if result.Replayed {
 		h.logger.InfoContext(r.Context(), "idempotent trip replay", "trip_id", result.Trip.ID.String())
-	} else {
-		h.logger.InfoContext(r.Context(), "trip created", "trip_id", result.Trip.ID.String())
 	}
 }

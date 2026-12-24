@@ -96,7 +96,7 @@ func (h *Handler) Save(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
-	positions, err := h.uc.List(r.Context(), id)
+	positions, err := h.uc.List(r.Context(), id, domain.PositionFilter{})
 	if err != nil {
 		shared.WriteServiceError(w, r, err, h.logger)
 		return

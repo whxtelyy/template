@@ -29,7 +29,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 func TestIdempotencyReplayAndConflict(t *testing.T) {
 	pool := testPool(t)
 	repo := NewTripRepository(pool, 5*time.Second)
-	uc := create.New(repo, transaction.NewManager(pool, pgx.ReadCommitted, 5*time.Second, slog.Default()), nil)
+	uc := create.New(repo, transaction.NewManager(pool, pgx.ReadCommitted, 5*time.Second, slog.Default()), nil, nil)
 	key := uuid.New()
 	req := create.Request{UserID: uuid.New(), DriverID: uuid.New(), Price: 100, IdempotencyKey: &key, RequestHash: "same"}
 	ctx := context.Background()
@@ -59,7 +59,7 @@ func TestIdempotencyReplayAndConflict(t *testing.T) {
 func TestConcurrentDriverBusy(t *testing.T) {
 	pool := testPool(t)
 	repo := NewTripRepository(pool, 5*time.Second)
-	uc := create.New(repo, transaction.NewManager(pool, pgx.ReadCommitted, 5*time.Second, slog.Default()), nil)
+	uc := create.New(repo, transaction.NewManager(pool, pgx.ReadCommitted, 5*time.Second, slog.Default()), nil, nil)
 	driver := uuid.New()
 	ctx := context.Background()
 	results := make([]create.Result, 2)
@@ -93,13 +93,13 @@ func TestConcurrentFinishUsesDatabaseTime(t *testing.T) {
 	repo := NewTripRepository(pool, 5*time.Second)
 	tx := transaction.NewManager(pool, pgx.ReadCommitted, 5*time.Second, slog.Default())
 	ctx := context.Background()
-	created, err := create.New(repo, tx, nil).Execute(ctx, create.Request{UserID: uuid.New(), DriverID: uuid.New(), Price: 100})
+	created, err := create.New(repo, tx, nil, nil).Execute(ctx, create.Request{UserID: uuid.New(), DriverID: uuid.New(), Price: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := created.Trip.ID
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM trips WHERE id=$1", id) })
-	uc := finish.New(repo, tx, nil)
+	uc := finish.New(repo, tx, nil, nil)
 	errs := make([]error, 8)
 	var group sync.WaitGroup
 	for i := range errs {
